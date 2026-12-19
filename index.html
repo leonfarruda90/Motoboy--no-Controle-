@@ -530,7 +530,7 @@
 
     .fillup-inputs-grid {
       display: grid;
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       align-items: end;
     }
@@ -541,6 +541,10 @@
       justify-content: space-between;
       min-height: 76px;
       min-width: 0;
+    }
+
+    .fillup-field.span-2 {
+      grid-column: 1 / -1;
     }
 
     .fillup-field label {
@@ -618,8 +622,12 @@
     }
 
     @media (max-width: 380px) {
+      .fillup-inputs-grid,
       .fillup-actions {
         grid-template-columns: minmax(0, 1fr);
+      }
+      .fillup-field.span-2 {
+        grid-column: auto;
       }
     }
 
@@ -892,25 +900,13 @@
 
           <div class="field autocomplete-box">
             <label for="fOrigem">Ponto A (Origem)</label>
-            <input
-              type="text"
-              id="fOrigem"
-              autocomplete="off"
-              required
-              placeholder="Digite rua, número, CEP ou bairro..."
-            />
+            <input type="text" id="fOrigem" autocomplete="off" required placeholder="Digite rua, número, CEP ou bairro..." />
             <div class="suggestions"></div>
           </div>
 
           <div class="field autocomplete-box">
             <label for="fDestino">Ponto B (Destino)</label>
-            <input
-              type="text"
-              id="fDestino"
-              autocomplete="off"
-              required
-              placeholder="Digite rua, número, CEP ou bairro..."
-            />
+            <input type="text" id="fDestino" autocomplete="off" required placeholder="Digite rua, número, CEP ou bairro..." />
             <div class="suggestions"></div>
           </div>
 
@@ -1020,11 +1016,11 @@
         <div class="fuel-hero-grid">
           <div class="fuel-hero-card">
             <label for="cGas">Combustível (R$/L)</label>
-            <input type="number" inputmode="decimal" step="0.01" min="0" id="cGas" value="6.20" />
+            <input type="number" inputmode="decimal" step="0.01" min="0" id="cGas" value="6.09" />
           </div>
           <div class="fuel-hero-card">
             <label for="cConsumo">Consumo (km/L)</label>
-            <input type="number" inputmode="decimal" step="0.1" min="0.1" id="cConsumo" value="35" />
+            <input type="number" inputmode="decimal" step="0.1" min="0.1" id="cConsumo" value="38" />
           </div>
         </div>
 
@@ -1058,14 +1054,22 @@
         <div class="fillup-panel" id="fillupPanel" aria-live="polite">
           <div class="fillup-hdr">
             <span>Abastecimento (Hodômetro)</span>
-            <span id="fillupRefLabel">Ciclo: 0,0 km • Ref.: 35,0 km/L</span>
+            <span id="fillupRefLabel">Ciclo: 0,0 km • Ref.: 38,0 km/L</span>
           </div>
           <div class="odometer-meta">
             <span>Último reset: <strong id="odometerResetLabel">Início</strong></span>
-            <span>Corridas no ciclo: <strong id="odometerRidesCount">0</strong></span>
+            <span>Fonte KM: <strong id="odometerSourceLabel">Corridas</strong> • Corridas: <strong id="odometerRidesCount">0</strong></span>
           </div>
           <div class="fillup-inputs-grid">
             <div class="fillup-field">
+              <label for="fOdoInicial">Hodômetro Inicial (km)</label>
+              <input type="number" inputmode="decimal" step="0.1" min="0" id="fOdoInicial" placeholder="Ex.: 48210,0" />
+            </div>
+            <div class="fillup-field">
+              <label for="fOdoAtual">Hodômetro Atual (km)</label>
+              <input type="number" inputmode="decimal" step="0.1" min="0" id="fOdoAtual" placeholder="Ex.: 48460,0" />
+            </div>
+            <div class="fillup-field span-2">
               <label for="fAbastValor">Valor colocado no ciclo / dia (R$)</label>
               <input type="number" inputmode="decimal" step="0.01" min="0" id="fAbastValor" placeholder="Ex.: 30,00" />
             </div>
@@ -1096,9 +1100,12 @@
               <div class="m-val" id="fillupAutonomia">0,0 km</div>
             </div>
           </div>
+          <div class="small" style="color:#d4d4d8;">
+            KM/L Real só é liberado na faixa de 15 a 65 km/L (ciclo medido de tanque cheio a tanque cheio). Aporte avulso não contamina a referência da moto.
+          </div>
           <div class="fillup-actions">
             <button class="btn" id="btnApplyRealConsumption" type="button">Usar consumo real na moto</button>
-            <button class="btn dark" id="btnResetOdometer" type="button">Zerar hodômetro</button>
+            <button class="btn dark" id="btnResetOdometer" type="button">Zerar hodômetro (novo ciclo)</button>
             <button class="btn light" id="btnClearFillup" type="button">Limpar abastecimento</button>
           </div>
         </div>
@@ -1264,10 +1271,13 @@
       const KEY_SHIFTS = 'mnc_shifts_v1';
       const VALID_TABS = ['nova', 'corridas', 'resumo', 'moto', 'gastos', 'metas'];
 
-      const DEFAULT_CFG = { consumo: 35, gas: 6.2 };
+      const DEFAULT_CFG = { consumo: 38, gas: 6.09 };
       const DEFAULT_GOALS = { weekly: 1200, monthly: 4800 };
       const DEFAULT_FILLUP = { valor: 0, cycleId: 'init' };
-      const DEFAULT_ODOMETER = { cycleId: 'init', resetAt: '', resetDate: '' };
+      const DEFAULT_ODOMETER = { cycleId: 'init', resetAt: '', resetDate: '', odoInicial: null, odoAtual: null };
+      const MIN_PLAUSIBLE_KML = 15;
+      const MAX_PLAUSIBLE_KML = 65;
+
       const EXPENSE_CATEGORIES = {
         Moto: ['Troca de óleo', 'Pneus', 'Relação / Kit', 'Freios', 'Manutenção geral', 'Outros Moto'],
         Casa: ['Alimentação', 'Contas a pagar', 'Água/Luz/Internet', 'Aluguel', 'Outros Casa']
@@ -1293,6 +1303,12 @@
         if (v === '' || v === null || v === undefined) return 0;
         const n = parseFloat(String(v).replace(/[^\d,.-]/g, '').replace(',', '.'));
         return Number.isFinite(n) ? n : 0;
+      }
+
+      function parseNullableNum(v) {
+        if (v === '' || v === null || v === undefined) return null;
+        const n = parseFloat(String(v).replace(/[^\d,.-]/g, '').replace(',', '.'));
+        return Number.isFinite(n) && n >= 0 ? n : null;
       }
 
       function escapeHtml(str) {
@@ -1474,7 +1490,7 @@
 
       function saveConfig(silent) {
         const cfg = {
-          consumo: Math.max(0.1, parseNum(document.getElementById('cConsumo').value) || 35),
+          consumo: Math.max(0.1, parseNum(document.getElementById('cConsumo').value) || DEFAULT_CFG.consumo),
           gas: Math.max(0, parseNum(document.getElementById('cGas').value))
         };
         window.__mncMemoryCfg = cfg;
@@ -1493,6 +1509,28 @@
         syncCfgMirror();
       }
 
+      function getOdometer() {
+        const parsed = readJsonKey(KEY_ODOMETER);
+        if (parsed && typeof parsed === 'object' && parsed.cycleId) {
+          return Object.assign({}, DEFAULT_ODOMETER, parsed);
+        }
+        if (window.__mncMemoryOdometer && window.__mncMemoryOdometer.cycleId) {
+          return Object.assign({}, DEFAULT_ODOMETER, window.__mncMemoryOdometer);
+        }
+        const initOdo = Object.assign({}, DEFAULT_ODOMETER);
+        window.__mncMemoryOdometer = initOdo;
+        writeJsonKey(KEY_ODOMETER, initOdo);
+        return initOdo;
+      }
+
+      function saveOdometerState(nextOdo) {
+        const safe = Object.assign({}, DEFAULT_ODOMETER, nextOdo);
+        window.__mncMemoryOdometer = safe;
+        writeJsonKey(KEY_ODOMETER, safe);
+        syncCfgMirror();
+        return safe;
+      }
+
       function getFillup() {
         const odo = getOdometer();
         const parsed = readJsonKey(KEY_FILLUP);
@@ -1504,20 +1542,6 @@
         const mem = window.__mncMemoryFillup;
         if (mem && mem.cycleId === odo.cycleId) return Object.assign({}, DEFAULT_FILLUP, mem);
         return Object.assign({}, DEFAULT_FILLUP, { cycleId: odo.cycleId });
-      }
-
-      function getOdometer() {
-        const parsed = readJsonKey(KEY_ODOMETER);
-        if (parsed && typeof parsed === 'object' && parsed.cycleId) {
-          return Object.assign({}, DEFAULT_ODOMETER, parsed);
-        }
-        if (window.__mncMemoryOdometer && window.__mncMemoryOdometer.cycleId) {
-          return Object.assign({}, DEFAULT_ODOMETER, window.__mncMemoryOdometer);
-        }
-        const initOdo = { cycleId: 'init', resetAt: '', resetDate: '' };
-        window.__mncMemoryOdometer = initOdo;
-        writeJsonKey(KEY_ODOMETER, initOdo);
-        return initOdo;
       }
 
       function formatResetStamp(isoStr) {
@@ -1549,23 +1573,40 @@
         });
       }
 
+      function saveOdometerInputs(silent) {
+        const current = getOdometer();
+        const odoInicial = parseNullableNum(document.getElementById('fOdoInicial').value);
+        const odoAtual = parseNullableNum(document.getElementById('fOdoAtual').value);
+        saveOdometerState(Object.assign({}, current, { odoInicial, odoAtual }));
+        renderFillupCalc();
+        if (!silent) showToast('Hodômetro salvo.', 'ok');
+      }
+
       function resetOdometer() {
         const now = new Date();
-        const nextOdo = {
+        const currentOdo = getOdometer();
+        const seedInicial = parseNullableNum(document.getElementById('fOdoAtual').value) ?? currentOdo.odoAtual ?? null;
+
+        const nextOdo = saveOdometerState({
           cycleId: `odo_${now.getTime()}`,
           resetAt: now.toISOString(),
-          resetDate: todayISO()
-        };
-        window.__mncMemoryOdometer = nextOdo;
-        writeJsonKey(KEY_ODOMETER, nextOdo);
+          resetDate: todayISO(),
+          odoInicial: seedInicial,
+          odoAtual: seedInicial
+        });
 
         const emptyFillup = { cycleId: nextOdo.cycleId, valor: 0 };
         window.__mncMemoryFillup = emptyFillup;
         writeJsonKey(KEY_FILLUP, emptyFillup);
         syncCfgMirror();
-        loadFillupInputs();
+        loadOdometerAndFillupInputs();
         renderTodayAndSummary();
-        showToast('Hodômetro zerado! Novo ciclo iniciado.', 'ok');
+        showToast(
+          seedInicial !== null
+            ? `Novo ciclo iniciado em ${seedInicial.toFixed(1).replace('.', ',')} km.`
+            : 'Hodômetro zerado! Novo ciclo iniciado.',
+          'ok'
+        );
       }
 
       function syncCfgMirror() {
@@ -1576,7 +1617,9 @@
           consumo: cfg.consumo,
           gas: cfg.gas,
           fillupValor: fillup.valor,
-          odometerCycleId: odo.cycleId
+          odometerCycleId: odo.cycleId,
+          odoInicial: odo.odoInicial,
+          odoAtual: odo.odoAtual
         });
       }
 
@@ -1591,9 +1634,12 @@
         if (!silent) showToast('Abastecimento do ciclo salvo.', 'ok');
       }
 
-      function loadFillupInputs() {
+      function loadOdometerAndFillupInputs() {
         const fillup = getFillup();
+        const odo = getOdometer();
         document.getElementById('fAbastValor').value = fillup.valor > 0 ? fillup.valor : '';
+        document.getElementById('fOdoInicial').value = odo.odoInicial !== null && odo.odoInicial !== undefined ? odo.odoInicial : '';
+        document.getElementById('fOdoAtual').value = odo.odoAtual !== null && odo.odoAtual !== undefined ? odo.odoAtual : '';
       }
 
       function renderFillupCalc(allRides) {
@@ -1604,16 +1650,29 @@
         const cycleRides = getCycleRides(rides, odo);
 
         const gasPrice = Math.max(0, Number(cfg.gas) || 0);
-        const refConsumo = Math.max(0.1, Number(cfg.consumo) || 35);
+        const refConsumo = Math.max(0.1, Number(cfg.consumo) || DEFAULT_CFG.consumo);
         const valor = Math.max(0, Number(fillup.valor) || 0);
-        const cycleKm = cycleRides.reduce((s, r) => s + (Number(r.km) || 0), 0);
+        const ridesKm = cycleRides.reduce((s, r) => s + (Number(r.km) || 0), 0);
+
+        const hasOdoDelta = (
+          odo.odoInicial !== null && odo.odoInicial !== undefined &&
+          odo.odoAtual !== null && odo.odoAtual !== undefined &&
+          Number(odo.odoAtual) > Number(odo.odoInicial)
+        );
+        const odoDeltaKm = hasOdoDelta ? Number(odo.odoAtual) - Number(odo.odoInicial) : 0;
+        const cycleKm = hasOdoDelta ? odoDeltaKm : ridesKm;
 
         const liters = gasPrice > 0 ? valor / gasPrice : 0;
-        const realKmPerLiter = liters > 0 && cycleKm > 0 ? cycleKm / liters : null;
+        const rawKmPerLiter = liters > 0 && cycleKm > 0 ? cycleKm / liters : null;
+        const isPlausible = rawKmPerLiter !== null &&
+          Number.isFinite(rawKmPerLiter) &&
+          rawKmPerLiter >= MIN_PLAUSIBLE_KML &&
+          rawKmPerLiter <= MAX_PLAUSIBLE_KML;
+
         const costPerKm = cycleKm > 0 && valor > 0 ? valor / cycleKm : null;
         const autonomyKm = liters * refConsumo;
 
-        lastRealConsumption = realKmPerLiter && Number.isFinite(realKmPerLiter) ? Number(realKmPerLiter.toFixed(1)) : null;
+        lastRealConsumption = isPlausible ? Number(rawKmPerLiter.toFixed(1)) : null;
 
         const refEl = document.getElementById('fillupRefLabel');
         if (refEl) {
@@ -1622,6 +1681,9 @@
 
         const resetEl = document.getElementById('odometerResetLabel');
         if (resetEl) resetEl.textContent = formatResetStamp(odo.resetAt);
+
+        const srcEl = document.getElementById('odometerSourceLabel');
+        if (srcEl) srcEl.textContent = hasOdoDelta ? 'Hodômetro' : 'Corridas';
 
         const countEl = document.getElementById('odometerRidesCount');
         if (countEl) countEl.textContent = String(cycleRides.length);
@@ -1638,7 +1700,7 @@
 
       function applyRealConsumptionToMoto() {
         if (lastRealConsumption === null || lastRealConsumption <= 0) {
-          showToast('Informe o valor abastecido e tenha KM no ciclo atual para calcular o consumo real.', 'warn');
+          showToast('Consumo fora da faixa plausível (15–65 km/L) ou sem ciclo completo de tanque.', 'warn');
           return;
         }
         document.getElementById('cConsumo').value = lastRealConsumption.toFixed(1);
@@ -1652,7 +1714,7 @@
         window.__mncMemoryFillup = emptyFillup;
         writeJsonKey(KEY_FILLUP, emptyFillup);
         syncCfgMirror();
-        loadFillupInputs();
+        loadOdometerAndFillupInputs();
         renderTodayAndSummary();
         showToast('Abastecimento do ciclo limpo.', 'info');
       }
@@ -1965,7 +2027,7 @@
 
       function calcFuelExpense(km, cfg) {
         const safeKm = Math.max(0, Number(km) || 0);
-        const kmPerLiter = Math.max(0.1, Number(cfg.consumo) || 35);
+        const kmPerLiter = Math.max(0.1, Number(cfg.consumo) || DEFAULT_CFG.consumo);
         const gasPrice = Math.max(0, Number(cfg.gas) || 0);
         const liters = safeKm / kmPerLiter;
         const fuelCost = liters * gasPrice;
@@ -2525,8 +2587,8 @@
         const d20 = fmt(new Date(now.getFullYear(), now.getMonth(), Math.max(1, now.getDate() - 20)));
 
         const sample = [
-          { id: 'ex_1', data: d0, pag: 'Dinheiro', origem: 'Rua Ministro Lins de Barros, 258', destino: 'Av. Penha Brasil, 123', horaInicio: '09:40', horaFim: '11:20', bruto: 31, taxa: 0, liquido: 31, km: 24 },
-          { id: 'ex_2', data: d3, pag: 'Crédito', origem: 'Rua Maria Curupaiti, 500', destino: 'Av. Braz Leme, 1200', horaInicio: '13:00', horaFim: '14:15', bruto: 38, taxa: 4, liquido: 34, km: 14.2 },
+          { id: 'ex_1', data: d0, pag: 'Dinheiro', origem: 'Av. General Penha Brasil, 1851', destino: 'Rua Voluntários da Pátria, 2000', horaInicio: '09:40', horaFim: '11:20', bruto: 31, taxa: 0, liquido: 31, km: 24 },
+          { id: 'ex_2', data: d3, pag: 'Crédito', origem: 'Av. Parada Pinto, 688', destino: 'Av. Braz Leme, 1200', horaInicio: '13:00', horaFim: '14:15', bruto: 38, taxa: 4, liquido: 34, km: 14.2 },
           { id: 'ex_3', data: d20, pag: 'Dinheiro', origem: 'Centro, São Paulo', destino: 'Santana, São Paulo', horaInicio: '15:00', horaFim: '15:45', bruto: 21, taxa: 0, liquido: 21, km: 8.1 }
         ];
         const sampleExpenses = [
@@ -2619,6 +2681,16 @@
               writeJsonKey(KEY_CFG_FALLBACK, safeCfg);
               loadConfigInputs();
             }
+            if (data.odometer && data.odometer.cycleId) {
+              const safeOdo = {
+                cycleId: String(data.odometer.cycleId),
+                resetAt: data.odometer.resetAt || '',
+                resetDate: data.odometer.resetDate || '',
+                odoInicial: parseNullableNum(data.odometer.odoInicial),
+                odoAtual: parseNullableNum(data.odometer.odoAtual)
+              };
+              saveOdometerState(safeOdo);
+            }
             if (data.fillup) {
               const odo = getOdometer();
               const safeFillup = {
@@ -2627,17 +2699,8 @@
               };
               window.__mncMemoryFillup = safeFillup;
               writeJsonKey(KEY_FILLUP, safeFillup);
-              loadFillupInputs();
             }
-            if (data.odometer && data.odometer.cycleId) {
-              const safeOdo = {
-                cycleId: String(data.odometer.cycleId),
-                resetAt: data.odometer.resetAt || '',
-                resetDate: data.odometer.resetDate || ''
-              };
-              window.__mncMemoryOdometer = safeOdo;
-              writeJsonKey(KEY_ODOMETER, safeOdo);
-            }
+            loadOdometerAndFillupInputs();
             if (Array.isArray(data.addresses)) rememberAddresses(data.addresses);
             showToast('Backup importado.', 'ok');
             renderAll();
@@ -2719,6 +2782,7 @@
             case 'btnResetOdometer': resetOdometer(); break;
             case 'btnClearFillup': clearFillup(); break;
             case 'btnSaveConfig':
+              saveOdometerInputs(true);
               saveFillup(true);
               saveConfig(false);
               break;
@@ -2769,6 +2833,10 @@
         if (cGas) cGas.addEventListener('input', () => saveConfig(true));
         const cConsumo = document.getElementById('cConsumo');
         if (cConsumo) cConsumo.addEventListener('input', () => saveConfig(true));
+        const fOdoInicial = document.getElementById('fOdoInicial');
+        if (fOdoInicial) fOdoInicial.addEventListener('input', () => saveOdometerInputs(true));
+        const fOdoAtual = document.getElementById('fOdoAtual');
+        if (fOdoAtual) fOdoAtual.addEventListener('input', () => saveOdometerInputs(true));
         const fAbastValor = document.getElementById('fAbastValor');
         if (fAbastValor) fAbastValor.addEventListener('input', () => saveFillup(true));
 
@@ -2793,41 +2861,13 @@
           btn.addEventListener('pointerup', handler, { passive: false });
           btn.addEventListener('click', handler, { passive: false });
         });
-
-        const directMap = {
-          btnExportCSV: exportCSV,
-          btnExportJSON: exportJSON,
-          payCash: () => setPayment('Dinheiro'),
-          payCredit: () => setPayment('Crédito'),
-          btnCalcKm: () => autoCalcRoute(true),
-          btnResetRideForm: resetForm,
-          btnCancelEditRide: () => { resetForm(); showToast('Edição cancelada.', 'info'); },
-          btnApplyRealConsumption: applyRealConsumptionToMoto,
-          btnResetOdometer: resetOdometer,
-          btnClearFillup: clearFillup,
-          btnSaveConfig: () => { saveFillup(true); saveConfig(false); },
-          btnLoadSample: loadSampleData,
-          btnClearRides: clearAllRides,
-          btnResetExpForm: resetExpenseForm,
-          btnCancelEditExp: () => { resetExpenseForm(); showToast('Edição de gasto cancelada.', 'info'); },
-          btnSaveGoals: () => saveGoals(false)
-        };
-        Object.keys(directMap).forEach(id => {
-          const el = document.getElementById(id);
-          if (el) {
-            el.addEventListener('click', ev => {
-              ev.preventDefault();
-              directMap[id]();
-            });
-          }
-        });
       }
 
       try { bindAllEvents(); } catch (_) {}
       try { document.getElementById('fData').value = todayISO(); } catch (_) {}
       try { document.getElementById('eData').value = todayISO(); } catch (_) {}
       try { loadConfigInputs(); } catch (_) {}
-      try { loadFillupInputs(); } catch (_) {}
+      try { loadOdometerAndFillupInputs(); } catch (_) {}
       try { loadGoalInputs(); } catch (_) {}
       try { onExpenseTypeChange(); } catch (_) {}
       try { updateEditBanner(); } catch (_) {}
@@ -3022,7 +3062,7 @@
         rides = rawR ? JSON.parse(rawR) : (window.__mncMemoryRides || []);
       } catch (e) { rides = window.__mncMemoryRides || []; }
 
-      var cfg = { consumo: 35, gas: 6.2 };
+      var cfg = { consumo: 38, gas: 6.09 };
       try {
         var rawC = localStorage.getItem('mnc_cfg_v5') || localStorage.getItem('mnc_cfg_v10');
         if (rawC) cfg = Object.assign(cfg, JSON.parse(rawC));
@@ -3031,7 +3071,7 @@
       var dayRides = (Array.isArray(rides) ? rides : []).filter(function(r) { return r.data === dateStr; });
       var liq = dayRides.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
       var km = dayRides.reduce(function(s, r) { return s + (Number(r.km) || 0); }, 0);
-      var comb = (km / Math.max(0.1, Number(cfg.consumo) || 35)) * (Number(cfg.gas) || 0);
+      var comb = (km / Math.max(0.1, Number(cfg.consumo) || 38)) * (Number(cfg.gas) || 0);
       var lucro = liq - comb;
 
       var badge = document.getElementById('shiftDurationBadge');
@@ -3053,7 +3093,7 @@
       var todayRides = (Array.isArray(rides) ? rides : []).filter(function(r) { return r.data === todayKey; });
       var todayLiq = todayRides.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
       var todayKm = todayRides.reduce(function(s, r) { return s + (Number(r.km) || 0); }, 0);
-      var todayComb = (todayKm / Math.max(0.1, Number(cfg.consumo) || 35)) * (Number(cfg.gas) || 0);
+      var todayComb = (todayKm / Math.max(0.1, Number(cfg.consumo) || 38)) * (Number(cfg.gas) || 0);
       var todayLucro = todayLiq - todayComb;
 
       var elHoras = document.getElementById('todayHorasLogadas');
@@ -3076,6 +3116,15 @@
         var baseText = (todayLiqSub.textContent || '').split('•')[0].trim();
         todayLiqSub.textContent = baseText + ' • ' + fmtHoursExact(todayMins);
       }
+
+      var map = getShifts();
+      var totalMins = Object.keys(map).reduce(function(acc, k) { return acc + getDayMinutes(k); }, 0);
+      var totalLiq = (Array.isArray(rides) ? rides : []).reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
+      var totalHrs = totalMins / 60;
+      var elSumHoras = document.getElementById('sumHoras');
+      var elSumValorHora = document.getElementById('sumValorHora');
+      if (elSumHoras) elSumHoras.textContent = fmtHoursExact(totalMins);
+      if (elSumValorHora) elSumValorHora.textContent = fmtBRL(totalHrs > 0 ? totalLiq / totalHrs : 0) + '/h';
     }
 
     function bindShift() {
