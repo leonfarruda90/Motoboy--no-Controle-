@@ -716,7 +716,7 @@
   <main>
     <section class="today-strip" aria-label="Resumo de hoje">
       <div class="today-hdr">
-        <span>Hoje (Dia)</span>
+        <span id="todayDateTitle">Hoje (Dia)</span>
         <span id="todayCountLabel">0 corridas</span>
       </div>
       <div class="today-grid">
@@ -736,7 +736,7 @@
           <div class="t-sub" id="todayLitrosSub">0,00 L estimados</div>
         </div>
         <div class="today-box">
-          <div class="t-label">Lucro Hoje</div>
+          <div class="t-label">Lucro Real Hoje</div>
           <div class="t-val" id="todayLucro">R$ 0,00</div>
           <div class="t-sub" id="todayPorKmSub">Recebido/km: R$ 0,00</div>
         </div>
@@ -853,7 +853,7 @@
             </div>
             <div class="field">
               <label for="fTaxa">Desconto (R$)</label>
-              <input type="number" inputmode="decimal" step="0.01" min="0" id="fTaxa" value="0" placeholder="0,00" />
+              <input type="number" inputmode="decimal" step="0.01" min="0" id="fTaxa" value="" autocomplete="off" placeholder="0,00" />
             </div>
           </div>
 
@@ -1203,9 +1203,11 @@
         Moto: ['Troca de óleo', 'Pneus', 'Relação / Kit', 'Freios', 'Manutenção geral', 'Outros Moto'],
         Casa: ['Alimentação', 'Contas a pagar', 'Água/Luz/Internet', 'Aluguel', 'Outros Casa']
       };
-      let activeFilter = 'all', expenseFilter = 'all', motoScope = 'all', editingId = null, editingExpenseId = null;
-      let manualKmOverride = false, lastRealConsumption = null, toastTimer = null;
+      let activeFilter = 'all', expenseFilter = 'all', motoScope = 'all', editingId = null;
+      let lastRealConsumption = null, toastTimer = null;
       const listeners = new Set();
+
+      const $ = id => document.getElementById(id);
 
       function emitStateChange(reason) {
         const snapshot = { reason: reason || 'update', at: Date.now() };
@@ -1226,7 +1228,7 @@
       const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
 
       function showToast(msg, type) {
-        const el = document.getElementById('toast');
+        const el = $('toast');
         if (!el) return;
         el.textContent = msg;
         el.className = `toast show ${type || 'info'}`;
@@ -1237,8 +1239,8 @@
       function switchTab(tab) {
         const target = VALID_TABS.includes(tab) ? tab : 'nova';
         VALID_TABS.forEach(t => {
-          const pane = document.getElementById(`tab-${t}`);
-          const btn = document.getElementById(`nav-${t}`);
+          const pane = $(`tab-${t}`);
+          const btn = $(`nav-${t}`);
           const active = t === target;
           if (pane) { pane.classList.toggle('active', active); pane.style.setProperty('display', active ? 'grid' : 'none', 'important'); }
           if (btn) { btn.classList.toggle('active', active); btn.setAttribute('aria-selected', active ? 'true' : 'false'); }
@@ -1249,12 +1251,20 @@
 
       const getRides = () => { const r = readJson(KEY_RIDES); return Array.isArray(r) ? r : (window.__mncMemoryRides || []); };
       const setRides = (list, reason) => { window.__mncMemoryRides = list; writeJson(KEY_RIDES, list); renderAll(); emitStateChange(reason || 'rides'); };
-      const getConfig = () => Object.assign({}, DEFAULT_CFG, readJson(KEY_CFG) || window.__mncMemoryCfg || {});
+      const getConfig = () => Object.assign({}, DEFAULT_CFG, window.__mncMemoryCfg || {}, readJson(KEY_CFG) || {});
       const getExpenses = () => { const e = readJson(KEY_EXPENSES); return Array.isArray(e) ? e : (window.__mncMemoryExpenses || []); };
       const setExpenses = (list, reason) => { window.__mncMemoryExpenses = list; writeJson(KEY_EXPENSES, list); renderAll(); emitStateChange(reason || 'expenses'); };
       const getGoals = () => Object.assign({}, DEFAULT_GOALS, readJson(KEY_GOALS) || window.__mncMemoryGoals || {});
-      const getOdometer = () => Object.assign({}, DEFAULT_ODOMETER, readJson(KEY_ODOMETER) || window.__mncMemoryOdometer || {});
-      const getFillup = () => { const o = getOdometer(); const f = Object.assign({}, DEFAULT_FILLUP, readJson(KEY_FILLUP) || {}); return f.cycleId === o.cycleId ? f : Object.assign({}, DEFAULT_FILLUP, { cycleId: o.cycleId }); };
+      const getOdometer = () => Object.assign({}, DEFAULT_ODOMETER, window.__mncMemoryOdometer || {}, readJson(KEY_ODOMETER) || {});
+      const getFillup = () => {
+        const o = getOdometer();
+        const raw = Object.assign({}, DEFAULT_FILLUP, window.__mncMemoryFillup || {}, readJson(KEY_FILLUP) || {});
+        return raw.cycleId === o.cycleId ? raw : Object.assign({}, DEFAULT_FILLUP, { cycleId: o.cycleId });
+      };
+      const setFillup = nextFill => {
+        window.__mncMemoryFillup = nextFill;
+        writeJson(KEY_FILLUP, nextFill);
+      };
       const getShiftsMap = () => { const s = readJson(KEY_SHIFTS); return (s && typeof s === 'object') ? s : (window.__mncMemoryShifts || {}); };
       const getRideTotalKm = r => Math.max(0, Number(r && r.km) || 0) + Math.max(0, Number(r && r.kmIda) || 0);
 
@@ -1268,21 +1278,23 @@
 
       function calcPreview() {
         const cfg = getConfig();
-        const totalKm = Math.max(0, parseNum(document.getElementById('fKm').value) + parseNum(document.getElementById('fKmIda').value));
-        const liquido = Math.max(0, parseNum(document.getElementById('fBruto').value) - parseNum(document.getElementById('fTaxa').value));
+        const totalKm = Math.max(0, parseNum($('fKm').value) + parseNum($('fKmIda').value));
+        const bruto = Math.max(0, parseNum($('fBruto').value));
+        const taxa = Math.max(0, parseNum($('fTaxa').value));
+        const liquido = Math.max(0, bruto - taxa);
         const exp = calcFuelExpense(totalKm, cfg);
         const lucroReal = liquido - exp.techCost;
         const porKm = totalKm > 0 ? liquido / totalKm : 0;
         const margem = liquido > 0 ? (lucroReal / liquido) * 100 : 0;
         const abaixoPiso = totalKm > 0 && cfg.pisoKm > 0 && porKm < cfg.pisoKm;
-        document.getElementById('prevLiquido').textContent = `Líquido: ${fmtMoney(liquido)}`;
-        document.getElementById('prevComb').textContent = `Combustível: ${fmtMoney(exp.fuelCost)}`;
-        document.getElementById('prevDesgaste').textContent = `Desgaste (separar): ${fmtMoney(exp.wearCost)}`;
-        document.getElementById('prevSeparar').textContent = `Total a separar: ${fmtMoney(exp.techCost)}`;
-        document.getElementById('prevLucro').textContent = lucroReal >= 0 ? `Lucro real: ${fmtMoney(lucroReal)} (${margem.toFixed(0)}%)` : `Prejuízo real: -${fmtMoney(Math.abs(lucroReal))}`;
-        document.getElementById('prevPorKm').textContent = `Recebido/km: ${fmtMoney(porKm)}${abaixoPiso ? ' (abaixo do piso)' : ''}`;
-        document.getElementById('prevKmTotal').textContent = `KM total: ${totalKm.toFixed(1).replace('.', ',')} km • Taxa desgaste: ${fmtMoney(cfg.desgasteKm)}/km`;
-        const badge = document.getElementById('prevBadge');
+        $('prevLiquido').textContent = `Líquido: ${fmtMoney(liquido)}`;
+        $('prevComb').textContent = `Combustível: ${fmtMoney(exp.fuelCost)}`;
+        $('prevDesgaste').textContent = `Desgaste (separar): ${fmtMoney(exp.wearCost)}`;
+        $('prevSeparar').textContent = `Total a separar: ${fmtMoney(exp.techCost)}`;
+        $('prevLucro').textContent = lucroReal >= 0 ? `Lucro real: ${fmtMoney(lucroReal)} (${margem.toFixed(0)}%)` : `Prejuízo real: -${fmtMoney(Math.abs(lucroReal))}`;
+        $('prevPorKm').textContent = `Recebido/km: ${fmtMoney(porKm)}${abaixoPiso ? ' (abaixo do piso)' : ''}`;
+        $('prevKmTotal').textContent = `KM total: ${totalKm.toFixed(1).replace('.', ',')} km • Taxa desgaste: ${fmtMoney(cfg.desgasteKm)}/km`;
+        const badge = $('prevBadge');
         const prevGrid = document.querySelector('.preview-grid');
         if (!totalKm && !liquido) {
           badge.textContent = 'Sem KM'; badge.className = 'badge neutral';
@@ -1320,63 +1332,69 @@
         const eD = calcFuelExpense(sD.km, cfg), eW = calcFuelExpense(sW.km, cfg), eM = calcFuelExpense(sM.km, cfg), eY = calcFuelExpense(sY.km, cfg), eT = calcFuelExpense(sT.km, cfg);
         const totalExp = exps.reduce((s, x) => s + (Number(x.valor) || 0), 0);
 
-        document.getElementById('todayCountLabel').textContent = `${sD.count} ${sD.count === 1 ? 'corrida' : 'corridas'}`;
-        document.getElementById('todayBruto').textContent = fmtMoney(sD.bruto);
-        document.getElementById('todayPaySub').textContent = `Din.: ${fmtMoney(sD.cash)} • Créd.: ${fmtMoney(sD.cred)}`;
-        document.getElementById('todayKm').textContent = `${sD.km.toFixed(1).replace('.', ',')} km`;
-        document.getElementById('todayLiqSub').textContent = `Líquido: ${fmtMoney(sD.liquido)}`;
-        document.getElementById('todayComb').textContent = fmtMoney(eD.fuelCost);
-        document.getElementById('todayLitrosSub').textContent = `${eD.liters.toFixed(2).replace('.', ',')} L • Desg.: ${fmtMoney(eD.wearCost)}`;
-        document.getElementById('todayLucro').textContent = fmtMoney(sD.liquido - eD.fuelCost);
-        document.getElementById('todayPorKmSub').textContent = `Recebido/km: ${fmtMoney(sD.km ? sD.liquido / sD.km : 0)}`;
+        $('todayCountLabel').textContent = `${sD.count} ${sD.count === 1 ? 'corrida' : 'corridas'}`;
+        $('todayBruto').textContent = fmtMoney(sD.bruto);
+        $('todayPaySub').textContent = `Din.: ${fmtMoney(sD.cash)} • Créd.: ${fmtMoney(sD.cred)}`;
+        $('todayKm').textContent = `${sD.km.toFixed(1).replace('.', ',')} km`;
+        $('todayLiqSub').textContent = `Líquido: ${fmtMoney(sD.liquido)}`;
+        $('todayComb').textContent = fmtMoney(eD.fuelCost);
+        $('todayLitrosSub').textContent = `${eD.liters.toFixed(2).replace('.', ',')} L • Desg.: ${fmtMoney(eD.wearCost)}`;
+        $('todayLucro').textContent = fmtMoney(sD.liquido - eD.techCost);
+        $('todayPorKmSub').textContent = `Recebido/km: ${fmtMoney(sD.km ? sD.liquido / sD.km : 0)}`;
 
         const scoped = { today: sD, week: sW, month: sM, all: sT }[motoScope] || sT;
         const eSc = calcFuelExpense(scoped.km, cfg);
-        document.getElementById('motoKmTotal').textContent = `${scoped.km.toFixed(1).replace('.', ',')} km`;
-        document.getElementById('motoLitros').textContent = `${eSc.liters.toFixed(2).replace('.', ',')} L`;
-        document.getElementById('motoGastoComb').textContent = fmtMoney(eSc.fuelCost);
-        document.getElementById('motoGastoDesgaste').textContent = fmtMoney(eSc.wearCost);
+        $('motoKmTotal').textContent = `${scoped.km.toFixed(1).replace('.', ',')} km`;
+        $('motoLitros').textContent = `${eSc.liters.toFixed(2).replace('.', ',')} L`;
+        $('motoGastoComb').textContent = fmtMoney(eSc.fuelCost);
+        $('motoGastoDesgaste').textContent = fmtMoney(eSc.wearCost);
 
-        document.getElementById('resDia').textContent = fmtMoney(sD.liquido);
-        document.getElementById('resDiaSub').textContent = `${sD.km.toFixed(1)} km • Comb.: ${fmtMoney(eD.fuelCost)} • Desg.: ${fmtMoney(eD.wearCost)}`;
-        document.getElementById('resSemana').textContent = fmtMoney(sW.liquido);
-        document.getElementById('resSemanaSub').textContent = `${sW.km.toFixed(1)} km • Comb.: ${fmtMoney(eW.fuelCost)} • Desg.: ${fmtMoney(eW.wearCost)}`;
-        document.getElementById('resMes').textContent = fmtMoney(sM.liquido);
-        document.getElementById('resMesSub').textContent = `${sM.km.toFixed(1)} km • Comb.: ${fmtMoney(eM.fuelCost)} • Desg.: ${fmtMoney(eM.wearCost)}`;
-        document.getElementById('resAno').textContent = fmtMoney(sY.liquido);
-        document.getElementById('resAnoSub').textContent = `${sY.km.toFixed(1)} km • Comb.: ${fmtMoney(eY.fuelCost)} • Desg.: ${fmtMoney(eY.wearCost)}`;
+        const lucroD = sD.liquido - eD.techCost;
+        const lucroW = sW.liquido - eW.techCost;
+        const lucroM = sM.liquido - eM.techCost;
+        const lucroY = sY.liquido - eY.techCost;
+        $('resDia').textContent = fmtMoney(sD.liquido);
+        $('resDiaSub').textContent = `${sD.km.toFixed(1)} km • Comb.: ${fmtMoney(eD.fuelCost)} • Lucro: ${fmtMoney(lucroD)}`;
+        $('resSemana').textContent = fmtMoney(sW.liquido);
+        $('resSemanaSub').textContent = `${sW.km.toFixed(1)} km • Comb.: ${fmtMoney(eW.fuelCost)} • Lucro: ${fmtMoney(lucroW)}`;
+        $('resMes').textContent = fmtMoney(sM.liquido);
+        $('resMesSub').textContent = `${sM.km.toFixed(1)} km • Comb.: ${fmtMoney(eM.fuelCost)} • Lucro: ${fmtMoney(lucroM)}`;
+        $('resAno').textContent = fmtMoney(sY.liquido);
+        $('resAnoSub').textContent = `${sY.km.toFixed(1)} km • Comb.: ${fmtMoney(eY.fuelCost)} • Lucro: ${fmtMoney(lucroY)}`;
 
         const lucroTot = sT.liquido - eT.techCost;
-        const badgeGeral = document.getElementById('badgeGeral');
+        const badgeGeral = $('badgeGeral');
         if (badgeGeral) {
           if (!sT.count) { badgeGeral.textContent = 'Sem dados'; badgeGeral.className = 'badge neutral'; }
           else if (lucroTot < 0) { badgeGeral.textContent = `Prejuízo ${fmtMoney(Math.abs(lucroTot))}`; badgeGeral.className = 'badge loss'; }
           else { badgeGeral.textContent = `Lucro ${fmtMoney(lucroTot)}`; badgeGeral.className = 'badge profit'; }
         }
-        document.getElementById('sumBruto').textContent = fmtMoney(sT.bruto);
-        document.getElementById('sumDescontos').textContent = fmtMoney(sT.taxa);
-        document.getElementById('sumLiquido').textContent = fmtMoney(sT.liquido);
-        document.getElementById('sumKm').textContent = `${sT.km.toFixed(1).replace('.', ',')} km`;
-        document.getElementById('sumCombustivel').textContent = fmtMoney(eT.fuelCost);
-        document.getElementById('sumLucro').textContent = fmtMoney(lucroTot);
-        document.getElementById('sumGastos').textContent = fmtMoney(totalExp);
-        document.getElementById('sumSobra').textContent = fmtMoney(lucroTot - totalExp);
-        document.getElementById('sumPay').textContent = `${fmtMoney(sT.cash)} / ${fmtMoney(sT.cred)}`;
-        document.getElementById('custoTecnicoResumo').textContent = `Custo técnico total: ${fmtMoney(cfg.gas / Math.max(0.1, cfg.consumo) + cfg.desgasteKm)}/km (Gasolina + Desgaste).`;
+        $('sumBruto').textContent = fmtMoney(sT.bruto);
+        $('sumDescontos').textContent = fmtMoney(sT.taxa);
+        $('sumLiquido').textContent = fmtMoney(sT.liquido);
+        $('sumKm').textContent = `${sT.km.toFixed(1).replace('.', ',')} km`;
+        $('sumCombustivel').textContent = fmtMoney(eT.fuelCost);
+        $('sumLucro').textContent = fmtMoney(lucroTot);
+        $('sumGastos').textContent = fmtMoney(totalExp);
+        $('sumSobra').textContent = fmtMoney(lucroTot - totalExp);
+        $('sumPay').textContent = `${fmtMoney(sT.cash)} / ${fmtMoney(sT.cred)}`;
+        $('custoTecnicoResumo').textContent = `Custo técnico total: ${fmtMoney(cfg.gas / Math.max(0.1, cfg.consumo) + cfg.desgasteKm)}/km (Gasolina + Desgaste).`;
 
         const odo = getOdometer(), fill = getFillup(), hasOdo = odo.odoInicial !== null && odo.odoAtual !== null && Number(odo.odoAtual) > Number(odo.odoInicial);
         const cycleKm = hasOdo ? Number(odo.odoAtual) - Number(odo.odoInicial) : rides.reduce((s, r) => s + getRideTotalKm(r), 0);
         const liters = cfg.gas > 0 ? fill.valor / cfg.gas : 0;
         const kml = liters > 0 && cycleKm > 0 ? cycleKm / liters : null;
-        lastRealConsumption = (kml && kml >= 15 && kml <= 65) ? Number(kml.toFixed(1)) : null;
-        document.getElementById('fillupRefLabel').textContent = `Ciclo: ${cycleKm.toFixed(1)} km • Ref.: ${cfg.consumo.toFixed(1)} km/L`;
-        document.getElementById('odometerRidesCount').textContent = String(rides.length);
-        document.getElementById('fillupCycleKm').textContent = `${cycleKm.toFixed(1)} km`;
-        document.getElementById('fillupCycleSpend').textContent = fmtMoney(fill.valor);
-        document.getElementById('fillupLitros').textContent = `${liters.toFixed(2)} L`;
-        document.getElementById('fillupKmPorLitro').textContent = lastRealConsumption !== null ? `${lastRealConsumption.toFixed(1)} km/L` : '— km/L';
-        document.getElementById('fillupCustoKm').textContent = cycleKm > 0 && fill.valor > 0 ? fmtMoney(fill.valor / cycleKm) : '—';
-        document.getElementById('fillupAutonomia').textContent = `${(liters * cfg.consumo).toFixed(1)} km`;
+        lastRealConsumption = (kml && Number.isFinite(kml) && kml > 0) ? Number(kml.toFixed(1)) : null;
+        $('fillupRefLabel').textContent = `Ciclo: ${cycleKm.toFixed(1)} km • Ref.: ${cfg.consumo.toFixed(1)} km/L`;
+        $('odometerResetLabel').textContent = odo.resetDate || 'Início';
+        $('odometerSourceLabel').textContent = hasOdo ? 'Hodômetro' : 'Corridas';
+        $('odometerRidesCount').textContent = String(rides.length);
+        $('fillupCycleKm').textContent = `${cycleKm.toFixed(1)} km`;
+        $('fillupCycleSpend').textContent = fmtMoney(fill.valor);
+        $('fillupLitros').textContent = `${liters.toFixed(2)} L`;
+        $('fillupKmPorLitro').textContent = lastRealConsumption !== null ? `${lastRealConsumption.toFixed(1)} km/L` : '— km/L';
+        $('fillupCustoKm').textContent = cycleKm > 0 && fill.valor > 0 ? fmtMoney(fill.valor / cycleKm) : '—';
+        $('fillupAutonomia').textContent = `${(liters * cfg.consumo).toFixed(1)} km`;
       }
 
       function renderRides() {
@@ -1388,9 +1406,9 @@
           if (activeFilter === 'month') { const d = parseLocalDate(r.data); return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }
           return true;
         });
-        const el = document.getElementById('ridesBody');
+        const el = $('ridesBody');
         el.innerHTML = list.length ? list.map(r => {
-          const km = getRideTotalKm(r), exp = calcFuelExpense(km, cfg), desg = typeof r.desgaste === 'number' ? r.desgaste : exp.wearCost;
+          const km = getRideTotalKm(r), exp = calcFuelExpense(km, cfg), desg = exp.wearCost;
           const lucroR = (Number(r.liquido) || 0) - exp.techCost;
           const stClass = lucroR < 0 ? 'status-loss' : (cfg.pisoKm > 0 && km > 0 && (Number(r.liquido) / km) < cfg.pisoKm ? 'status-warn' : 'status-profit');
           const stBadge = lucroR < 0 ? `<span class="badge loss">Prejuízo ${fmtMoney(Math.abs(lucroR))}</span>` : `<span class="badge profit">Lucro ${fmtMoney(lucroR)}</span>`;
@@ -1400,26 +1418,33 @@
 
       function renderExpenses() {
         const exps = getExpenses();
-        document.getElementById('expSumMoto').textContent = fmtMoney(exps.filter(x => x.tipo === 'Moto').reduce((s, x) => s + (Number(x.valor) || 0), 0));
-        document.getElementById('expSumCasa').textContent = fmtMoney(exps.filter(x => x.tipo === 'Casa').reduce((s, x) => s + (Number(x.valor) || 0), 0));
-        document.getElementById('expSumPending').textContent = fmtMoney(exps.filter(x => x.status === 'A pagar').reduce((s, x) => s + (Number(x.valor) || 0), 0));
+        $('expSumMoto').textContent = fmtMoney(exps.filter(x => x.tipo === 'Moto').reduce((s, x) => s + (Number(x.valor) || 0), 0));
+        $('expSumCasa').textContent = fmtMoney(exps.filter(x => x.tipo === 'Casa').reduce((s, x) => s + (Number(x.valor) || 0), 0));
+        $('expSumPending').textContent = fmtMoney(exps.filter(x => x.status === 'A pagar').reduce((s, x) => s + (Number(x.valor) || 0), 0));
         const list = exps.filter(x => expenseFilter === 'all' ? true : expenseFilter === 'pending' ? x.status === 'A pagar' : x.tipo === expenseFilter);
-        document.getElementById('expensesBody').innerHTML = list.length ? list.map(x => `<div class="ride-card"><div class="ride-top"><span>${escapeHtml(x.data)}</span><div class="ride-meta-right"><span class="pill ${x.tipo==='Casa'?'home-tag':'moto-tag'}">${escapeHtml(x.tipo)}</span><span class="pill ${x.status==='A pagar'?'pending':'paid'}">${escapeHtml(x.status)}</span></div></div><div class="ride-route">${escapeHtml(x.descricao)}</div><div class="ride-nums"><div><strong>${fmtMoney(x.valor)}</strong></div><div>${escapeHtml(x.categoria || '')}</div></div><div class="stack-actions" style="grid-template-columns:1fr 1fr;"><button class="btn light sm" data-exp-action="toggle" data-id="${escapeHtml(x.id)}" type="button">Alternar Pago</button><button class="btn light sm" data-exp-action="delete" data-id="${escapeHtml(x.id)}" type="button">Excluir</button></div></div>`).join('') : '<div class="small">Nenhum gasto registrado.</div>';
+        $('expensesBody').innerHTML = list.length ? list.map(x => `<div class="ride-card"><div class="ride-top"><span>${escapeHtml(x.data)}</span><div class="ride-meta-right"><span class="pill ${x.tipo==='Casa'?'home-tag':'moto-tag'}">${escapeHtml(x.tipo)}</span><span class="pill ${x.status==='A pagar'?'pending':'paid'}">${escapeHtml(x.status)}</span></div></div><div class="ride-route">${escapeHtml(x.descricao)}</div><div class="ride-nums"><div><strong>${fmtMoney(x.valor)}</strong></div><div>${escapeHtml(x.categoria || '')}</div></div><div class="stack-actions" style="grid-template-columns:1fr 1fr;"><button class="btn light sm" data-exp-action="toggle" data-id="${escapeHtml(x.id)}" type="button">Alternar Pago</button><button class="btn light sm" data-exp-action="delete" data-id="${escapeHtml(x.id)}" type="button">Excluir</button></div></div>`).join('') : '<div class="small">Nenhum gasto registrado.</div>';
       }
 
       function renderGoals() {
         const g = getGoals(), rides = getRides(), now = new Date(), wStart = startOfWeekMonday(now), wEnd = new Date(wStart.getFullYear(), wStart.getMonth(), wStart.getDate() + 6);
         const wCur = rides.filter(r => { const d = parseLocalDate(r.data); return d && d >= wStart && d <= wEnd; }).reduce((s, r) => s + (Number(r.liquido) || 0), 0);
         const mCur = rides.filter(r => { const d = parseLocalDate(r.data); return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }).reduce((s, r) => s + (Number(r.liquido) || 0), 0);
-        const setBar = (cur, target, bar, badge, cEl, lEl) => {
+        const setBar = (cur, target, bar, badge, cEl, lEl, paceEl, daysLeft) => {
           const pct = target > 0 ? Math.min(100, (cur / target) * 100) : 0;
-          document.getElementById(bar).style.width = `${pct.toFixed(1)}%`;
-          document.getElementById(badge).textContent = `${pct.toFixed(0)}%`;
-          document.getElementById(cEl).textContent = `Feito: ${fmtMoney(cur)}`;
-          document.getElementById(lEl).textContent = `Falta: ${fmtMoney(Math.max(0, target - cur))}`;
+          const barEl = $(bar);
+          barEl.style.width = `${pct.toFixed(1)}%`;
+          barEl.classList.toggle('done', target > 0 && cur >= target);
+          $(badge).textContent = `${pct.toFixed(0)}%`;
+          $(cEl).textContent = `Feito: ${fmtMoney(cur)}`;
+          const falta = Math.max(0, target - cur);
+          $(lEl).textContent = `Falta: ${fmtMoney(falta)}`;
+          if (paceEl) $(paceEl).textContent = `Média necessária por dia restante: ${fmtMoney(daysLeft > 0 ? falta / daysLeft : falta)}/dia`;
         };
-        setBar(wCur, g.weekly, 'goalWeekBar', 'goalWeekBadge', 'goalWeekCurrent', 'goalWeekLeft');
-        setBar(mCur, g.monthly, 'goalMonthBar', 'goalMonthBadge', 'goalMonthCurrent', 'goalMonthLeft');
+        const daysLeftWeek = Math.max(1, Math.ceil((wEnd - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000) + 1);
+        const lastDayMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const daysLeftMonth = Math.max(1, lastDayMonth - now.getDate() + 1);
+        setBar(wCur, g.weekly, 'goalWeekBar', 'goalWeekBadge', 'goalWeekCurrent', 'goalWeekLeft', 'goalWeekPace', daysLeftWeek);
+        setBar(mCur, g.monthly, 'goalMonthBar', 'goalMonthBadge', 'goalMonthCurrent', 'goalMonthLeft', 'goalMonthPace', daysLeftMonth);
       }
 
       function renderAll() {
@@ -1428,9 +1453,35 @@
         if (typeof window.mncRenderShiftSummary === 'function') window.mncRenderShiftSummary();
       }
 
+      function syncMotoLive() {
+        const prevCfg = getConfig();
+        const nextCfg = {
+          gas: Math.max(0, parseNum($('cGas').value)),
+          consumo: Math.max(0.1, parseNum($('cConsumo').value) || prevCfg.consumo || DEFAULT_CFG.consumo),
+          pisoKm: Math.max(0, parseNum($('cPisoKm').value)),
+          desgasteKm: Math.max(0, parseNum($('cDesgasteKm').value))
+        };
+        window.__mncMemoryCfg = nextCfg;
+        writeJson(KEY_CFG, nextCfg);
+
+        const curOdo = getOdometer();
+        const odoIni = parseNullableNum($('fOdoInicial').value);
+        const odoAtu = parseNullableNum($('fOdoAtual').value);
+        const nextOdo = Object.assign({}, curOdo, { odoInicial: odoIni, odoAtual: odoAtu });
+        window.__mncMemoryOdometer = nextOdo;
+        writeJson(KEY_ODOMETER, nextOdo);
+
+        const abastVal = Math.max(0, parseNum($('fAbastValor').value));
+        setFillup({ cycleId: nextOdo.cycleId, valor: abastVal });
+
+        calcPreview();
+        renderAll();
+        emitStateChange('moto_live');
+      }
+
       function onExpenseTypeChange() {
-        const tipo = document.getElementById('eTipo').value === 'Casa' ? 'Casa' : 'Moto';
-        document.getElementById('eCategoria').innerHTML = EXPENSE_CATEGORIES[tipo].map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        const tipo = $('eTipo').value === 'Casa' ? 'Casa' : 'Moto';
+        $('eCategoria').innerHTML = EXPENSE_CATEGORIES[tipo].map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
       }
 
       document.addEventListener('click', e => {
@@ -1438,11 +1489,11 @@
         const nav = t.closest('.nav-btn[data-tab]');
         if (nav) { e.preventDefault(); switchTab(nav.dataset.tab); return; }
         const pay = t.closest('.pay-btn[data-pay]');
-        if (pay) { document.getElementById('fPag').value = pay.dataset.pay; document.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('active', b === pay)); return; }
+        if (pay) { $('fPag').value = pay.dataset.pay; document.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('active', b === pay)); return; }
         const flt = t.closest('#rideFilterBar [data-filter]');
         if (flt) { activeFilter = flt.dataset.filter; document.querySelectorAll('#rideFilterBar .filter-btn').forEach(b => b.classList.toggle('active', b === flt)); renderRides(); return; }
         const msc = t.closest('#motoScopeBar [data-scope]');
-        if (msc) { motoScope = msc.dataset.scope; document.getElementById('motoScopeLabel').textContent = msc.textContent; document.querySelectorAll('#motoScopeBar .filter-btn').forEach(b => b.classList.toggle('active', b === msc)); renderTodayAndSummary(); return; }
+        if (msc) { motoScope = msc.dataset.scope; $('motoScopeLabel').textContent = msc.textContent; document.querySelectorAll('#motoScopeBar .filter-btn').forEach(b => b.classList.toggle('active', b === msc)); renderTodayAndSummary(); return; }
         const eflt = t.closest('#expFilterBar [data-efilter]');
         if (eflt) { expenseFilter = eflt.dataset.efilter; document.querySelectorAll('#expFilterBar .filter-btn').forEach(b => b.classList.toggle('active', b === eflt)); renderExpenses(); return; }
         const rAct = t.closest('[data-ride-action]');
@@ -1451,7 +1502,13 @@
           if (rAct.dataset.rideAction === 'delete') { setRides(getRides().filter(r => r.id !== id), 'ride_deleted'); showToast('Corrida excluída.', 'ok'); }
           if (rAct.dataset.rideAction === 'edit') {
             const r = getRides().find(x => x.id === id);
-            if (r) { editingId = r.id; fData.value = r.data; fOrigem.value = r.origem; fDestino.value = r.destino; fKm.value = r.km; fKmIda.value = r.kmIda || 0; fBruto.value = r.bruto; fTaxa.value = r.taxa || 0; fPag.value = r.pag; document.getElementById('editBanner').classList.add('show'); calcPreview(); switchTab('nova'); }
+            if (r) {
+              editingId = r.id; $('fData').value = r.data; $('fOrigem').value = r.origem; $('fDestino').value = r.destino;
+              $('fKm').value = r.km; $('fKmIda').value = r.kmIda || 0; $('fBruto').value = r.bruto;
+              $('fTaxa').value = (Number(r.taxa) > 0) ? r.taxa : ''; $('fPag').value = r.pag;
+              document.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('active', b.dataset.pay === r.pag));
+              $('editBanner').classList.add('show'); calcPreview(); switchTab('nova');
+            }
           }
           return;
         }
@@ -1463,102 +1520,154 @@
           return;
         }
         if (t.id === 'btnSaveConfig') {
-          writeJson(KEY_CFG, { gas: parseNum(cGas.value), consumo: Math.max(0.1, parseNum(cConsumo.value)), pisoKm: parseNum(cPisoKm.value), desgasteKm: parseNum(cDesgasteKm.value) });
-          writeJson(KEY_ODOMETER, Object.assign({}, getOdometer(), { odoInicial: parseNullableNum(fOdoInicial.value), odoAtual: parseNullableNum(fOdoAtual.value) }));
-          writeJson(KEY_FILLUP, { cycleId: getOdometer().cycleId, valor: Math.max(0, parseNum(fAbastValor.value)) });
-          calcPreview(); renderAll(); showToast('Parâmetros salvos.', 'ok');
+          const nextCfg = { gas: parseNum($('cGas').value), consumo: Math.max(0.1, parseNum($('cConsumo').value)), pisoKm: parseNum($('cPisoKm').value), desgasteKm: parseNum($('cDesgasteKm').value) };
+          window.__mncMemoryCfg = nextCfg;
+          writeJson(KEY_CFG, nextCfg);
+          const nextOdo = Object.assign({}, getOdometer(), { odoInicial: parseNullableNum($('fOdoInicial').value), odoAtual: parseNullableNum($('fOdoAtual').value) });
+          window.__mncMemoryOdometer = nextOdo;
+          writeJson(KEY_ODOMETER, nextOdo);
+          setFillup({ cycleId: nextOdo.cycleId, valor: Math.max(0, parseNum($('fAbastValor').value)) });
+          calcPreview(); renderAll(); emitStateChange('config_saved'); showToast('Parâmetros salvos.', 'ok');
         }
         if (t.id === 'btnApplyRealConsumption') {
-          if (!lastRealConsumption) { showToast('Sem ciclo válido (15–65 km/L).', 'warn'); return; }
-          const c = getConfig(); c.consumo = lastRealConsumption; writeJson(KEY_CFG, c); cConsumo.value = lastRealConsumption; renderAll(); showToast('Consumo real aplicado.', 'ok');
+          if (!lastRealConsumption || lastRealConsumption < 15 || lastRealConsumption > 65) { showToast('Consumo fora da faixa de referência (15–65 km/L). Confira KM e R$.', 'warn'); return; }
+          const c = getConfig(); c.consumo = lastRealConsumption; window.__mncMemoryCfg = c; writeJson(KEY_CFG, c); $('cConsumo').value = lastRealConsumption; renderAll(); emitStateChange('real_consumption'); showToast('Consumo real aplicado.', 'ok');
         }
         if (t.id === 'btnResetOdometer') {
-          const seed = parseNullableNum(fOdoAtual.value);
+          const seed = parseNullableNum($('fOdoAtual').value);
           const nextOdo = { cycleId: `odo_${Date.now()}`, resetAt: new Date().toISOString(), resetDate: todayISO(), odoInicial: seed, odoAtual: seed };
-          writeJson(KEY_ODOMETER, nextOdo); writeJson(KEY_FILLUP, { cycleId: nextOdo.cycleId, valor: 0 });
-          fOdoInicial.value = seed ?? ''; fOdoAtual.value = seed ?? ''; fAbastValor.value = ''; renderAll(); showToast('Hodômetro zerado.', 'ok');
+          window.__mncMemoryOdometer = nextOdo;
+          writeJson(KEY_ODOMETER, nextOdo); setFillup({ cycleId: nextOdo.cycleId, valor: 0 });
+          $('fOdoInicial').value = seed ?? ''; $('fOdoAtual').value = seed ?? ''; $('fAbastValor').value = ''; renderAll(); emitStateChange('odometer_reset'); showToast('Hodômetro zerado.', 'ok');
         }
-        if (t.id === 'btnClearFillup') { writeJson(KEY_FILLUP, { cycleId: getOdometer().cycleId, valor: 0 }); fAbastValor.value = ''; renderAll(); }
-        if (t.id === 'btnSaveGoals') { writeJson(KEY_GOALS, { weekly: parseNum(gWeekly.value), monthly: parseNum(gMonthly.value) }); renderGoals(); showToast('Metas salvas.', 'ok'); }
+        if (t.id === 'btnClearFillup') { setFillup({ cycleId: getOdometer().cycleId, valor: 0 }); $('fAbastValor').value = ''; renderAll(); emitStateChange('fillup_cleared'); }
+        if (t.id === 'btnSaveGoals') { writeJson(KEY_GOALS, { weekly: parseNum($('gWeekly').value), monthly: parseNum($('gMonthly').value) }); renderGoals(); showToast('Metas salvas.', 'ok'); }
         if (t.id === 'btnLoadSample') { const c = getConfig(), d = todayISO(); setRides([{ id: 'ex1', data: d, pag: 'Dinheiro', origem: 'Vila Nova Cachoeirinha', destino: 'Santana', km: 14, kmIda: 2, bruto: 31, taxa: 0, liquido: 31, desgaste: 16 * c.desgasteKm }], 'sample'); showToast('Exemplo carregado.', 'ok'); }
         if (t.id === 'btnClearRides') { setRides([], 'clear'); showToast('Corridas apagadas.', 'ok'); }
-        if (t.id === 'btnResetRideForm' || t.id === 'btnCancelEditRide') { editingId = null; document.getElementById('editBanner').classList.remove('show'); document.getElementById('rideForm').reset(); fData.value = todayISO(); fKm.value = fKmIda.value = fTaxa.value = '0'; calcPreview(); }
-        if (t.id === 'btnExportJSON') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ rides: getRides(), expenses: getExpenses(), config: getConfig(), goals: getGoals(), shifts: getShiftsMap() }, null, 2)], { type: 'application/json' })); a.download = 'motoboy-no-controle.json'; a.click(); }
-        if (t.id === 'btnExportCSV') { const c = getConfig(); const rows = [['data','pagamento','origem','destino','bruto','desconto','liquido','km','desgaste'], ...getRides().map(r => [r.data,r.pag,r.origem,r.destino,r.bruto,r.taxa,r.liquido,getRideTotalKm(r),(getRideTotalKm(r)*c.desgasteKm).toFixed(2)])]; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(x => x.join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = 'motoboy-no-controle.csv'; a.click(); }
+        if (t.id === 'btnResetRideForm' || t.id === 'btnCancelEditRide') { editingId = null; $('editBanner').classList.remove('show'); $('rideForm').reset(); $('fData').value = todayISO(); $('fKm').value = $('fKmIda').value = '0'; $('fTaxa').value = ''; $('fPag').value = 'Dinheiro'; document.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('active', b.dataset.pay === 'Dinheiro')); calcPreview(); }
+        if (t.id === 'btnExportJSON') { const url = URL.createObjectURL(new Blob([JSON.stringify({ rides: getRides(), expenses: getExpenses(), config: getConfig(), goals: getGoals(), shifts: getShiftsMap() }, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = 'motoboy-no-controle.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+        if (t.id === 'btnExportCSV') { const c = getConfig(); const rows = [['data','pagamento','origem','destino','bruto','desconto','liquido','km','desgaste'], ...getRides().map(r => [r.data,r.pag,r.origem,r.destino,r.bruto,r.taxa,r.liquido,getRideTotalKm(r),(getRideTotalKm(r)*c.desgasteKm).toFixed(2)])]; const url = URL.createObjectURL(new Blob([rows.map(x => x.join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' })); const a = document.createElement('a'); a.href = url; a.download = 'motoboy-no-controle.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
       });
 
-      ['fKm','fKmIda','fBruto','fTaxa'].forEach(id => document.getElementById(id).addEventListener('input', calcPreview));
-      document.getElementById('eTipo').addEventListener('change', onExpenseTypeChange);
-      document.getElementById('rideForm').addEventListener('submit', e => {
+      ['fKm','fKmIda','fBruto','fTaxa'].forEach(id => $(id).addEventListener('input', calcPreview));
+      ['cGas','cConsumo','cPisoKm','cDesgasteKm','fOdoInicial','fOdoAtual','fAbastValor'].forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        el.addEventListener('input', syncMotoLive);
+        el.addEventListener('change', syncMotoLive);
+      });
+      $('eTipo').addEventListener('change', onExpenseTypeChange);
+      $('rideForm').addEventListener('submit', e => {
         e.preventDefault();
-        const c = getConfig(), km = parseNum(fKm.value), kmIda = parseNum(fKmIda.value), bruto = parseNum(fBruto.value), taxa = parseNum(fTaxa.value);
-        const rec = { id: editingId || `${Date.now()}`, data: fData.value || todayISO(), pag: fPag.value, origem: fOrigem.value.trim(), destino: fDestino.value.trim(), km, kmIda, bruto, taxa, liquido: Math.max(0, bruto - taxa), desgaste: (km + kmIda) * c.desgasteKm };
+        const c = getConfig(), km = parseNum($('fKm').value), kmIda = parseNum($('fKmIda').value), bruto = parseNum($('fBruto').value);
+        const rawTaxa = String($('fTaxa').value || '').trim();
+        const taxa = rawTaxa === '' ? 0 : Math.max(0, parseNum(rawTaxa));
+        const rec = { id: editingId || `${Date.now()}`, data: $('fData').value || todayISO(), pag: $('fPag').value, origem: $('fOrigem').value.trim(), destino: $('fDestino').value.trim(), km, kmIda, bruto, taxa, liquido: Math.max(0, bruto - taxa), desgaste: (km + kmIda) * c.desgasteKm };
         const cur = getRides();
         setRides(editingId ? cur.map(r => r.id === editingId ? rec : r) : [rec, ...cur], editingId ? 'ride_updated' : 'ride_created');
-        editingId = null; document.getElementById('editBanner').classList.remove('show'); document.getElementById('rideForm').reset(); fData.value = todayISO(); fKm.value = fKmIda.value = fTaxa.value = '0'; calcPreview();
+        editingId = null; $('editBanner').classList.remove('show'); $('rideForm').reset(); $('fData').value = todayISO(); $('fKm').value = $('fKmIda').value = '0'; $('fTaxa').value = ''; $('fPag').value = 'Dinheiro'; document.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('active', b.dataset.pay === 'Dinheiro')); calcPreview();
         showToast(`Salvo! Separar desgaste: ${fmtMoney(rec.desgaste)}`, 'ok');
       });
-      document.getElementById('expenseForm').addEventListener('submit', e => {
+      $('expenseForm').addEventListener('submit', e => {
         e.preventDefault();
-        setExpenses([{ id: `exp_${Date.now()}`, data: eData.value || todayISO(), tipo: eTipo.value, categoria: eCategoria.value, status: eStatus.value, descricao: eDescricao.value.trim(), valor: parseNum(eValor.value) }, ...getExpenses()], 'expense_created');
-        document.getElementById('expenseForm').reset(); eData.value = todayISO(); onExpenseTypeChange(); showToast('Gasto salvo.', 'ok');
+        setExpenses([{ id: `exp_${Date.now()}`, data: $('eData').value || todayISO(), tipo: $('eTipo').value, categoria: $('eCategoria').value, status: $('eStatus').value, descricao: $('eDescricao').value.trim(), valor: parseNum($('eValor').value) }, ...getExpenses()], 'expense_created');
+        $('expenseForm').reset(); $('eData').value = todayISO(); onExpenseTypeChange(); showToast('Gasto salvo.', 'ok');
       });
-      document.getElementById('inputImportJSON').addEventListener('change', e => {
+      $('inputImportJSON').addEventListener('change', e => {
         const f = e.target.files?.[0]; if (!f) return;
         const fr = new FileReader();
-        fr.onload = () => { try { const d = JSON.parse(fr.result); if (Array.isArray(d.rides)) writeJson(KEY_RIDES, d.rides); if (Array.isArray(d.expenses)) writeJson(KEY_EXPENSES, d.expenses); if (d.config) writeJson(KEY_CFG, d.config); if (d.goals) writeJson(KEY_GOALS, d.goals); if (d.shifts) writeJson(KEY_SHIFTS, d.shifts); renderAll(); showToast('Backup importado.', 'ok'); } catch (_) { showToast('JSON inválido.', 'warn'); } };
+        fr.onload = () => { try { const d = JSON.parse(fr.result); if (Array.isArray(d.rides)) writeJson(KEY_RIDES, d.rides); if (Array.isArray(d.expenses)) writeJson(KEY_EXPENSES, d.expenses); if (d.config) { window.__mncMemoryCfg = d.config; writeJson(KEY_CFG, d.config); } if (d.goals) writeJson(KEY_GOALS, d.goals); if (d.shifts) writeJson(KEY_SHIFTS, d.shifts); renderAll(); showToast('Backup importado.', 'ok'); } catch (_) { showToast('JSON inválido.', 'warn'); } };
         fr.readAsText(f);
+        e.target.value = '';
       });
 
-      const c0 = getConfig(); cGas.value = c0.gas; cConsumo.value = c0.consumo; cPisoKm.value = c0.pisoKm; cDesgasteKm.value = c0.desgasteKm;
-      const g0 = getGoals(); gWeekly.value = g0.weekly; gMonthly.value = g0.monthly;
-      const o0 = getOdometer(); fOdoInicial.value = o0.odoInicial ?? ''; fOdoAtual.value = o0.odoAtual ?? ''; fAbastValor.value = getFillup().valor || '';
-      fData.value = eData.value = todayISO(); onExpenseTypeChange(); calcPreview(); renderAll();
+      const c0 = getConfig(); $('cGas').value = c0.gas; $('cConsumo').value = c0.consumo; $('cPisoKm').value = c0.pisoKm; $('cDesgasteKm').value = c0.desgasteKm;
+      const g0 = getGoals(); $('gWeekly').value = g0.weekly; $('gMonthly').value = g0.monthly;
+      const o0 = getOdometer(); $('fOdoInicial').value = o0.odoInicial ?? ''; $('fOdoAtual').value = o0.odoAtual ?? ''; $('fAbastValor').value = getFillup().valor || '';
+      $('fData').value = $('eData').value = todayISO(); $('fTaxa').value = ''; onExpenseTypeChange(); calcPreview(); renderAll();
     })();
   </script>
 
   <script>
   (function() {
+    'use strict';
     var KEY_SHIFTS = 'mnc_shifts_v1';
+    function byId(id) { return document.getElementById(id); }
     function getShifts() { try { return JSON.parse(localStorage.getItem(KEY_SHIFTS) || '{}') || {}; } catch (e) { return {}; } }
     function saveShifts(m) { try { localStorage.setItem(KEY_SHIFTS, JSON.stringify(m)); } catch (e) {} }
     function todayStr() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     function nowTime() { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
     function toMin(t) { var m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
-    function dayMins(d) { var s = getShifts()[d] || {}; var a = toMin(s.inicio), b = toMin(s.fim); if (a === null || b === null) return 0; var diff = b - a; if (diff < 0) diff += 1440; return Math.max(0, diff - (Number(s.pausa) || 0)); }
+    function dayMins(d) { var s = (getShifts() || {})[d] || {}; var a = toMin(s.inicio), b = toMin(s.fim); if (a === null || b === null) return 0; var diff = b - a; if (diff < 0) diff += 1440; return Math.max(0, diff - (Number(s.pausa) || 0)); }
     function fmtBRL(v) { return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-    function loadShift(d) { var s = getShifts()[d] || {}; sData.value = d; sInicio.value = s.inicio || ''; sFim.value = s.fim || ''; sPausa.value = Number(s.pausa) || 0; }
-    function persistShift() { var d = sData.value || todayStr(), m = getShifts(); m[d] = { inicio: sInicio.value || '', fim: sFim.value || '', pausa: Math.max(0, parseInt(sPausa.value || '0', 10) || 0) }; saveShifts(m); renderShift(); }
+    function loadShift(d) {
+      var sData = byId('sData'), sInicio = byId('sInicio'), sFim = byId('sFim'), sPausa = byId('sPausa');
+      var s = getShifts()[d] || {};
+      if (sData) sData.value = d;
+      if (sInicio) sInicio.value = s.inicio || '';
+      if (sFim) sFim.value = s.fim || '';
+      if (sPausa) sPausa.value = Number(s.pausa) || 0;
+    }
+    function persistShift() {
+      var sData = byId('sData'), sInicio = byId('sInicio'), sFim = byId('sFim'), sPausa = byId('sPausa');
+      var d = (sData && sData.value) || todayStr(), m = getShifts();
+      m[d] = { inicio: (sInicio && sInicio.value) || '', fim: (sFim && sFim.value) || '', pausa: Math.max(0, parseInt((sPausa && sPausa.value) || '0', 10) || 0) };
+      saveShifts(m);
+      renderShift();
+    }
+    function calcDayLucro(rides, cfg, dayKey) {
+      var list = rides.filter(function(r) { return r.data === dayKey; });
+      var liq = list.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
+      var km = list.reduce(function(s, r) { return s + (Number(r.km) || 0) + (Number(r.kmIda) || 0); }, 0);
+      var desgRate = Number(cfg.desgasteKm) || 0.12;
+      var fuel = (km / Math.max(0.1, Number(cfg.consumo) || 38)) * (Number(cfg.gas) || 0);
+      return { liq: liq, km: km, lucro: liq - fuel - (km * desgRate), count: list.length };
+    }
     function renderShift() {
+      var sData = byId('sData');
       var d = (sData && sData.value) || todayStr(), mins = dayMins(d), hrs = mins / 60;
       var rides = []; try { rides = JSON.parse(localStorage.getItem('mnc_rides_v5') || '[]') || []; } catch (e) {}
-      var cfg = { consumo: 38, gas: 6.09 }; try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('mnc_cfg_v5') || '{}')); } catch (e) {}
-      var dayR = rides.filter(function(r) { return r.data === d; });
-      var liq = dayR.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
-      var km = dayR.reduce(function(s, r) { return s + (Number(r.km) || 0) + (Number(r.kmIda) || 0); }, 0);
-      var lucro = liq - (km / Math.max(0.1, cfg.consumo)) * cfg.gas;
-      shiftDurationBadge.textContent = hrs.toFixed(2).replace('.', ',') + ' h';
-      shiftHoursText.textContent = 'Tempo online: ' + hrs.toFixed(2).replace('.', ',') + ' h';
-      shiftRateText.textContent = 'Valor/h (Líq.): ' + fmtBRL(hrs > 0 ? liq / hrs : 0);
-      shiftProfitRateText.textContent = 'Lucro/h: ' + fmtBRL(hrs > 0 ? lucro / hrs : 0);
-      shiftRidesText.textContent = 'Corridas no dia: ' + dayR.length;
-      var tMins = dayMins(todayStr()), tHrs = tMins / 60, tShift = getShifts()[todayStr()] || {};
-      var tLiq = rides.filter(function(r) { return r.data === todayStr(); }).reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
-      todayHorasLogadas.textContent = tHrs.toFixed(2).replace('.', ',') + ' h';
-      todayTurnoSub.textContent = 'Turno: ' + (tShift.inicio || '--:--') + ' às ' + (tShift.fim || '--:--');
-      todayValorHora.textContent = fmtBRL(tHrs > 0 ? tLiq / tHrs : 0) + '/h';
-      todayLucroHoraSub.textContent = 'Lucro/h: ' + fmtBRL(tHrs > 0 ? lucro / tHrs : 0) + '/h';
-      var map = getShifts(), totMins = Object.keys(map).reduce(function(a, k) { return a + dayMins(k); }, 0), totLiq = rides.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
-      sumHoras.textContent = (totMins / 60).toFixed(2).replace('.', ',') + ' h';
-      sumValorHora.textContent = fmtBRL(totMins > 0 ? totLiq / (totMins / 60) : 0) + '/h';
+      var cfg = { consumo: 38, gas: 6.09, desgasteKm: 0.12 };
+      try { cfg = Object.assign(cfg, window.__mncMemoryCfg || {}, JSON.parse(localStorage.getItem('mnc_cfg_v5') || '{}')); } catch (e) {}
+      var dayStat = calcDayLucro(rides, cfg, d);
+      if (byId('shiftDurationBadge')) byId('shiftDurationBadge').textContent = hrs.toFixed(2).replace('.', ',') + ' h';
+      if (byId('shiftHoursText')) byId('shiftHoursText').textContent = 'Tempo online (' + d + '): ' + hrs.toFixed(2).replace('.', ',') + ' h';
+      if (byId('shiftRateText')) byId('shiftRateText').textContent = 'Valor/h (Líq.): ' + fmtBRL(hrs > 0 ? dayStat.liq / hrs : 0);
+      if (byId('shiftProfitRateText')) byId('shiftProfitRateText').textContent = 'Lucro/h: ' + fmtBRL(hrs > 0 ? dayStat.lucro / hrs : 0);
+      if (byId('shiftRidesText')) byId('shiftRidesText').textContent = 'Corridas no dia: ' + dayStat.count;
+
+      var tKey = todayStr(), tMins = dayMins(tKey), tHrs = tMins / 60, tShift = getShifts()[tKey] || {};
+      var tStat = calcDayLucro(rides, cfg, tKey);
+      var dateTitleEl = byId('todayDateTitle');
+      if (dateTitleEl) {
+        var parts = tKey.split('-');
+        var brDate = parts.length === 3 ? (parts[2] + '/' + parts[1] + '/' + parts[0]) : tKey;
+        dateTitleEl.textContent = 'Hoje (' + brDate + ')';
+      }
+      if (byId('todayHorasLogadas')) byId('todayHorasLogadas').textContent = tHrs.toFixed(2).replace('.', ',') + ' h';
+      if (byId('todayTurnoSub')) byId('todayTurnoSub').textContent = 'Turno ' + tKey + ': ' + (tShift.inicio || '--:--') + ' às ' + (tShift.fim || '--:--');
+      if (byId('todayValorHora')) byId('todayValorHora').textContent = fmtBRL(tHrs > 0 ? tStat.liq / tHrs : 0) + '/h';
+      if (byId('todayLucroHoraSub')) byId('todayLucroHoraSub').textContent = 'Lucro/h: ' + fmtBRL(tHrs > 0 ? tStat.lucro / tHrs : 0) + '/h';
+
+      var map = getShifts();
+      var totMins = Object.keys(map).reduce(function(a, k) { return a + dayMins(k); }, 0);
+      var totLiq = rides.reduce(function(s, r) { return s + (Number(r.liquido) || 0); }, 0);
+      if (byId('sumHoras')) byId('sumHoras').textContent = (totMins / 60).toFixed(2).replace('.', ',') + ' h';
+      if (byId('sumValorHora')) byId('sumValorHora').textContent = fmtBRL(totMins > 0 ? totLiq / (totMins / 60) : 0) + '/h';
     }
     window.mncRenderShiftSummary = renderShift;
-    sData.addEventListener('change', function() { loadShift(sData.value); renderShift(); });
-    sInicio.addEventListener('change', persistShift);
-    sFim.addEventListener('change', persistShift);
-    sPausa.addEventListener('input', persistShift);
-    btnStartShift.addEventListener('click', function() { sInicio.value = nowTime(); persistShift(); });
-    btnEndShift.addEventListener('click', function() { sFim.value = nowTime(); persistShift(); });
+    if (byId('sData')) byId('sData').addEventListener('change', function() { loadShift(byId('sData').value); renderShift(); });
+    if (byId('sInicio')) byId('sInicio').addEventListener('change', persistShift);
+    if (byId('sFim')) byId('sFim').addEventListener('change', persistShift);
+    if (byId('sPausa')) byId('sPausa').addEventListener('input', persistShift);
+    if (byId('btnStartShift')) byId('btnStartShift').addEventListener('click', function() { byId('sInicio').value = nowTime(); persistShift(); });
+    if (byId('btnEndShift')) byId('btnEndShift').addEventListener('click', function() { byId('sFim').value = nowTime(); persistShift(); });
+    var fDataEl = byId('fData');
+    if (fDataEl) {
+      fDataEl.addEventListener('change', function() {
+        if (fDataEl.value) { loadShift(fDataEl.value); renderShift(); }
+      });
+    }
     loadShift(todayStr()); renderShift();
   })();
   </script>
