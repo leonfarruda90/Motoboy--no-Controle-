@@ -77,6 +77,7 @@
 
     .route-status { font-size: 0.8rem; font-weight: 700; background: var(--surface); border-left: 4px solid var(--orange); padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
     .preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; font-size: 0.82rem; font-weight: 800; padding: 10px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--surface); margin-bottom: 10px; }
+    .preview-note { grid-column: 1 / -1; font-size: 0.72rem; font-weight: 600; color: var(--muted); padding-top: 2px; }
 
     .badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 900; border: 1px solid var(--ink); white-space: nowrap; }
     .badge.profit { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-ink); }
@@ -183,7 +184,7 @@
         <div class="today-box"><div class="t-label">Faturado Hoje</div><div class="t-val" id="todayBruto">R$ 0,00</div><div class="t-sub" id="todayPaySub">Din.: R$ 0,00 • Créd.: R$ 0,00</div></div>
         <div class="today-box"><div class="t-label">KM Hoje</div><div class="t-val" id="todayKm">0,0 km</div><div class="t-sub" id="todayLiqSub">Líquido: R$ 0,00</div></div>
         <div class="today-box"><div class="t-label">Comb. + Desgaste</div><div class="t-val" id="todayComb">R$ 0,00</div><div class="t-sub" id="todayLitrosSub">Comb.: R$ 0,00 • Desg.: R$ 0,00</div></div>
-        <div class="today-box"><div class="t-label">Lucro Real Hoje</div><div class="t-val" id="todayLucro">R$ 0,00</div><div class="t-sub" id="todayPorKmSub">Recebido/km: R$ 0,00</div></div>
+        <div class="today-box"><div class="t-label">Lucro Real Hoje</div><div class="t-val" id="todayLucro">R$ 0,00</div><div class="t-sub" id="todayPorKmSub">Média/km: R$ 0,00/km</div></div>
         <div class="today-box"><div class="t-label">Horas Logadas</div><div class="t-val" id="todayHorasLogadas">0,00 h</div><div class="t-sub" id="todayTurnoSub">Turno: --:-- às --:--</div></div>
         <div class="today-box"><div class="t-label">Valor da Hora</div><div class="t-val" id="todayValorHora">R$ 0,00/h</div><div class="t-sub" id="todayLucroHoraSub">Lucro/h: R$ 0,00/h</div></div>
       </div>
@@ -254,7 +255,8 @@
             <div id="prevDesgaste">Reserva (Desgaste): R$ 0,00</div>
             <div id="prevSeparar">Total a separar: R$ 0,00</div>
             <div id="prevLucro">Lucro Real: R$ 0,00</div>
-            <div id="prevPorKm">Recebido/km: R$ 0,00 (Piso: R$ 1,50)</div>
+            <div id="prevPorKm">Média por km: R$ 0,00/km (Piso: R$ 1,50/km)</div>
+            <div class="preview-note" id="prevPorKmNote">Taxa média por km (Líquido ÷ KM) — não é o valor total recebido na corrida.</div>
           </div>
           <div class="stack-actions">
             <button class="btn" id="submitRideBtn" type="submit">Salvar Corrida</button>
@@ -324,7 +326,7 @@
           <div class="fuel-hero-card"><label for="cDesgaste">Desgaste / Manut. (R$/km)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="cDesgaste" value="0.25" /></div>
           <div class="fuel-hero-card"><label for="cPiso">Piso Mínimo (R$/km)</label><input type="number" inputmode="decimal" step="0.05" min="0" id="cPiso" value="1.50" /></div>
         </div>
-        <div class="small" style="margin-bottom:10px;"><strong>Desgaste/km:</strong> reserva para óleo, pneu, relação e freio. <strong>Piso/km:</strong> valor mínimo aceitável por km para aceitar uma corrida.</div>
+        <div class="small" style="margin-bottom:10px;"><strong>Desgaste/km:</strong> reserva para óleo, pneu, relação e freio. <strong>Piso/km:</strong> referência mínima de taxa por km para avaliar uma corrida.</div>
 
         <div class="calc-panel" aria-live="polite">
           <div class="calc-panel-hdr"><span>Reserva e Gasto nos KM das Corridas</span><span id="motoScopeLabel">Geral</span></div>
@@ -570,7 +572,13 @@
         document.getElementById('prevDesgaste').textContent = `Reserva (Desgaste): ${fmtMoney(wearCost)}`;
         document.getElementById('prevSeparar').textContent = `Total a separar: ${fmtMoney(totalMotoCost)}`;
         document.getElementById('prevLucro').textContent = `Lucro Real: ${fmtMoney(lucro)}`;
-        document.getElementById('prevPorKm').textContent = `Recebido/km: ${fmtMoney(porKm)} (Piso: ${fmtMoney(pisoKm)})`;
+        document.getElementById('prevPorKm').textContent = `Média por km: ${fmtMoney(porKm)}/km (Piso: ${fmtMoney(pisoKm)}/km)`;
+        const note = document.getElementById('prevPorKmNote');
+        if (note) {
+          note.textContent = km > 0 && km < 1
+            ? `Atenção: rota curta (${km.toFixed(1).replace('.', ',')} km) eleva a média por km; avalie também o líquido (${fmtMoney(liquido)}) e o tempo.`
+            : 'Média por km (Líquido ÷ KM) — não é o valor total recebido na corrida.';
+        }
         const b = document.getElementById('prevBadge');
         if (!b) return;
         if (km <= 0 && bruto <= 0) { b.textContent = 'Sem KM'; b.className = 'badge neutral'; }
@@ -606,7 +614,7 @@
         document.getElementById('fillupCycleSpend').textContent = fmtMoney(valor);
         document.getElementById('fillupLitros').textContent = `${liters.toFixed(2).replace('.', ',')} L`;
         document.getElementById('fillupKmPorLitro').textContent = displayKml !== null ? `${displayKml.toFixed(1).replace('.', ',')} km/L` : '— km/L';
-        document.getElementById('fillupCustoKm').textContent = cycleKm > 0 && valor > 0 ? fmtMoney(valor / cycleKm) : '—';
+        document.getElementById('fillupCustoKm').textContent = cycleKm > 0 && valor > 0 ? `${fmtMoney(valor / cycleKm)}/km` : '—';
         document.getElementById('fillupAutonomia').textContent = `${(liters * cfg.consumo).toFixed(1).replace('.', ',')} km`;
       }
 
@@ -630,7 +638,7 @@
         document.getElementById('todayComb').textContent = fmtMoney(expDia.totalMotoCost);
         document.getElementById('todayLitrosSub').textContent = `Comb.: ${fmtMoney(expDia.fuelCost)} • Desg.: ${fmtMoney(expDia.wearCost)}`;
         document.getElementById('todayLucro').textContent = fmtMoney(lucroDia);
-        document.getElementById('todayPorKmSub').textContent = `Recebido/km: ${fmtMoney(sDia.km > 0 ? sDia.liquido / sDia.km : 0)} (Piso ${fmtMoney(cfg.pisoKm)})`;
+        document.getElementById('todayPorKmSub').textContent = `Média/km: ${fmtMoney(sDia.km > 0 ? sDia.liquido / sDia.km : 0)}/km (Piso ${fmtMoney(cfg.pisoKm)}/km)`;
         document.getElementById('todayHorasLogadas').textContent = formatHoursExact(todayMins);
         document.getElementById('todayTurnoSub').textContent = `Turno: ${sh.inicio || '--:--'} às ${sh.fim || '--:--'}`;
         document.getElementById('todayValorHora').textContent = `${fmtMoney(todayHrs > 0 ? sDia.liquido / todayHrs : 0)}/h`;
@@ -686,7 +694,7 @@
         if (!list.length) { el.innerHTML = '<div class="small">Nenhuma corrida encontrada para este filtro.</div>'; return; }
         el.innerHTML = list.map(r => {
           const km = Number(r.km) || 0, liq = Number(r.liquido) || 0, { fuelCost, wearCost, totalMotoCost } = calcMotoCosts(km, cfg), lucro = liq - totalMotoCost, porKm = km > 0 ? liq / km : 0, below = km > 0 && pisoKm > 0 && porKm < pisoKm;
-          return `<div class="ride-card"><div class="ride-top"><span>${escapeHtml(r.data || '')}</span><div class="ride-meta-right">${km > 0 || liq > 0 ? `<span class="badge ${lucro >= 0 ? 'profit' : 'loss'}">${lucro >= 0 ? 'Lucro' : 'Prejuízo'} ${fmtMoney(Math.abs(lucro))}</span>` : ''}${km > 0 && pisoKm > 0 ? `<span class="badge ${below ? 'warn' : 'profit'}">${below ? 'Abaixo piso' : 'No piso'}</span>` : ''}<span class="pill ${r.pag === 'Crédito' ? 'credit' : 'cash'}">${escapeHtml(r.pag || 'Dinheiro')}</span></div></div><div class="ride-route">${escapeHtml(r.origem || '')} → ${escapeHtml(r.destino || '')}</div><div class="ride-nums"><div>Bruto: ${fmtMoney(r.bruto)}</div><div>Desc.: ${fmtMoney(r.taxa)}</div><div><strong>Líquido: ${fmtMoney(liq)}</strong></div><div>KM: ${km.toFixed(1).replace('.', ',')} km</div><div><strong>Recebido/km: ${fmtMoney(porKm)}</strong></div><div>Comb.: ${fmtMoney(fuelCost)}</div><div>Desgaste: ${fmtMoney(wearCost)}</div><div><strong>Separar: ${fmtMoney(totalMotoCost)}</strong></div></div><div class="stack-actions" style="grid-template-columns:1fr 1fr;"><button class="btn dark sm" type="button" data-ride-action="edit" data-id="${escapeHtml(String(r.id))}">Editar</button><button class="btn light sm" type="button" data-ride-action="delete" data-id="${escapeHtml(String(r.id))}">Excluir</button></div></div>`;
+          return `<div class="ride-card"><div class="ride-top"><span>${escapeHtml(r.data || '')}</span><div class="ride-meta-right">${km > 0 || liq > 0 ? `<span class="badge ${lucro >= 0 ? 'profit' : 'loss'}">${lucro >= 0 ? 'Lucro' : 'Prejuízo'} ${fmtMoney(Math.abs(lucro))}</span>` : ''}${km > 0 && pisoKm > 0 ? `<span class="badge ${below ? 'warn' : 'profit'}">${below ? 'Abaixo piso' : 'No piso'}</span>` : ''}<span class="pill ${r.pag === 'Crédito' ? 'credit' : 'cash'}">${escapeHtml(r.pag || 'Dinheiro')}</span></div></div><div class="ride-route">${escapeHtml(r.origem || '')} → ${escapeHtml(r.destino || '')}</div><div class="ride-nums"><div>Bruto: ${fmtMoney(r.bruto)}</div><div>Desc.: ${fmtMoney(r.taxa)}</div><div><strong>Líquido: ${fmtMoney(liq)}</strong></div><div>KM: ${km.toFixed(1).replace('.', ',')} km</div><div><strong>Média/km: ${fmtMoney(porKm)}/km</strong></div><div>Comb.: ${fmtMoney(fuelCost)}</div><div>Desgaste: ${fmtMoney(wearCost)}</div><div><strong>Separar: ${fmtMoney(totalMotoCost)}</strong></div></div><div class="stack-actions" style="grid-template-columns:1fr 1fr;"><button class="btn dark sm" type="button" data-ride-action="edit" data-id="${escapeHtml(String(r.id))}">Editar</button><button class="btn light sm" type="button" data-ride-action="delete" data-id="${escapeHtml(String(r.id))}">Excluir</button></div></div>`;
         }).join('');
       }
 
@@ -715,12 +723,36 @@
       }
 
       function renderShiftCard() {
-        const d = document.getElementById('sData').value || todayISO(), mins = getShiftMinutesForDate(d), hrs = mins / 60, cfg = readLiveMotoConfigFromInputs(), dayRides = getRides().filter(r => r.data === d), liq = dayRides.reduce((s, r) => s + (Number(r.liquido) || 0), 0), lucro = liq - calcMotoCosts(dayRides.reduce((s, r) => s + (Number(r.km) || 0), 0), cfg).totalMotoCost;
+        const d = document.getElementById('sData').value || todayISO();
+        const shiftsMap = getShiftsMap();
+        const sh = shiftsMap[d] || {};
+        const sIni = document.getElementById('sInicio');
+        const sFim = document.getElementById('sFim');
+        const sPausa = document.getElementById('sPausa');
+        if (sIni && document.activeElement !== sIni) sIni.value = sh.inicio || '';
+        if (sFim && document.activeElement !== sFim) sFim.value = sh.fim || '';
+        if (sPausa && document.activeElement !== sPausa) sPausa.value = String(sh.pausa ?? 0);
+
+        const mins = getShiftMinutesForDate(d), hrs = mins / 60, cfg = readLiveMotoConfigFromInputs(), dayRides = getRides().filter(r => r.data === d), liq = dayRides.reduce((s, r) => s + (Number(r.liquido) || 0), 0), lucro = liq - calcMotoCosts(dayRides.reduce((s, r) => s + (Number(r.km) || 0), 0), cfg).totalMotoCost;
         document.getElementById('shiftDurationBadge').textContent = formatHoursExact(mins);
         document.getElementById('shiftHoursText').textContent = `Tempo online: ${formatHoursExact(mins)}`;
         document.getElementById('shiftRateText').textContent = `Valor/h (Líq.): ${fmtMoney(hrs > 0 ? liq / hrs : 0)}`;
         document.getElementById('shiftProfitRateText').textContent = `Lucro/h: ${fmtMoney(hrs > 0 ? lucro / hrs : 0)}`;
         document.getElementById('shiftRidesText').textContent = `Corridas no dia: ${dayRides.length}`;
+
+        const listEl = document.getElementById('shiftSavedList');
+        if (listEl) {
+          const keys = Object.keys(shiftsMap).sort().reverse().slice(0, 5);
+          if (!keys.length) {
+            listEl.innerHTML = '<div class="small">Nenhum turno registrado (0,00 h).</div>';
+          } else {
+            listEl.innerHTML = keys.map(k => {
+              const item = shiftsMap[k] || {};
+              const mItem = getShiftMinutesForDate(k);
+              return `<div class="shift-chip"><span>${escapeHtml(k)} • ${escapeHtml(item.inicio || '--:--')}–${escapeHtml(item.fim || '--:--')}</span><span>${formatHoursExact(mItem)}</span></div>`;
+            }).join('');
+          }
+        }
       }
 
       function renderAll() { renderShiftCard(); renderTodayAndSummary(); renderRides(); renderExpenses(); renderGoals(); }
@@ -736,7 +768,7 @@
         const ra = t.closest('#ridesBody [data-ride-action]'); if (ra) { const id = ra.dataset.id; if (ra.dataset.rideAction === 'delete') { setRides(getRides().filter(r => String(r.id) !== id)); showToast('Corrida excluída.', 'ok'); } if (ra.dataset.rideAction === 'edit') { const r = getRides().find(x => String(x.id) === id); if (r) { editingId = id; document.getElementById('fData').value = r.data; setPaymentMethod(r.pag || 'Dinheiro'); document.getElementById('fOrigem').value = r.origem; document.getElementById('fDestino').value = r.destino; if (document.getElementById('fNumOrigem')) document.getElementById('fNumOrigem').value = r.numOrigem || ''; if (document.getElementById('fNumDestino')) document.getElementById('fNumDestino').value = r.numDestino || ''; document.getElementById('fKm').value = r.km; document.getElementById('fBruto').value = r.bruto; document.getElementById('fTaxa').value = r.taxa; manualKmOverride = true; calcPreview(); switchTab('nova'); } } return; }
         const ea = t.closest('#expensesBody [data-exp-action]'); if (ea) { const id = ea.dataset.id; if (ea.dataset.expAction === 'delete') { setExpenses(getExpenses().filter(x => String(x.id) !== id)); showToast('Gasto excluído.', 'ok'); } if (ea.dataset.expAction === 'toggle') { setExpenses(getExpenses().map(x => String(x.id) === id ? Object.assign({}, x, { status: x.status === 'A pagar' ? 'Pago' : 'A pagar' }) : x)); } return; }
         if (t.closest('#btnSaveConfig')) saveConfig(false);
-        if (t.closest('#btnApplyRealConsumption')) { if (lastRealConsumption) { document.getElementById('cConsumo').value = lastRealConsumption; saveConfig(false); } else showToast('Sem ciclo completo válido (15–65 km/L).', 'warn'); }
+        if (t.closest('#btnApplyRealConsumption')) { if (lastRealConsumption) { document.getElementById('cConsumo').value = lastRealConsumption; saveConfig(false); } else showToast('Sem ciclo completo válido (5–120 km/L).', 'warn'); }
         if (t.closest('#btnResetOdometer')) { const now = new Date(), cur = parseNullableNum(document.getElementById('fOdoAtual').value); saveOdometerState({ cycleId: `odo_${now.getTime()}`, resetAt: now.toISOString(), resetDate: todayISO(), odoInicial: cur, odoAtual: cur }); saveFillupState({ valor: 0 }); document.getElementById('fAbastValor').value = ''; renderAll(); showToast('Novo ciclo iniciado.', 'ok'); }
         if (t.closest('#btnClearFillup')) { saveFillupState({ valor: 0 }); document.getElementById('fAbastValor').value = ''; renderAll(); }
         if (t.closest('#btnStartShift')) { document.getElementById('sInicio').value = nowTimeStr(); const d = document.getElementById('sData').value || todayISO(), m = getShiftsMap(); m[d] = Object.assign({}, m[d], { inicio: document.getElementById('sInicio').value }); saveShiftsMap(m); renderAll(); }
@@ -815,7 +847,6 @@
       ['fKm','fBruto','fTaxa'].forEach(id => document.getElementById(id).addEventListener('input', () => { if (id === 'fKm') manualKmOverride = true; calcPreview(); }));
       document.getElementById('eTipo').addEventListener('change', () => { const cats = EXPENSE_CATEGORIES[document.getElementById('eTipo').value] || EXPENSE_CATEGORIES.Moto; document.getElementById('eCategoria').innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join(''); });
 
-      // --- Autocomplete de Endereços (Nominatim) + Cálculo Automático de KM (OSRM) ---
       const routeCoords = { origem: null, destino: null };
       const autoTimers = { origem: null, destino: null };
       let routeCalcTimer = null;
@@ -1007,6 +1038,7 @@
         const m = getShiftsMap(); delete m[d]; saveShiftsMap(m);
         document.getElementById('sInicio').value = ''; document.getElementById('sFim').value = ''; document.getElementById('sPausa').value = '0';
         renderAll();
+        showToast('Turno do dia zerado.', 'ok');
       });
       document.getElementById('btnExportCSV')?.addEventListener('click', () => {
         const rows = [['Data','Pagamento','Origem','Destino','KM','Bruto','Desconto','Liquido']].concat(
@@ -1032,6 +1064,24 @@
       setPaymentMethod('Dinheiro');
       document.getElementById('fData').value = todayISO(); document.getElementById('eData').value = todayISO(); document.getElementById('sData').value = todayISO();
       document.getElementById('eCategoria').innerHTML = EXPENSE_CATEGORIES.Moto.map(c => `<option value="${c}">${c}</option>`).join('');
+      ['sInicio', 'sFim', 'sPausa'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const syncShift = () => {
+          const d = document.getElementById('sData').value || todayISO();
+          const m = getShiftsMap();
+          m[d] = Object.assign({}, m[d], {
+            inicio: document.getElementById('sInicio').value,
+            fim: document.getElementById('sFim').value,
+            pausa: Math.max(0, parseNum(document.getElementById('sPausa').value))
+          });
+          saveShiftsMap(m);
+          renderAll();
+        };
+        el.addEventListener('input', syncShift);
+        el.addEventListener('change', syncShift);
+      });
+      document.getElementById('sData')?.addEventListener('change', () => renderShiftCard());
       calcPreview(); renderAll();
     })();
   </script>
